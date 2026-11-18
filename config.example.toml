@@ -1,0 +1,32 @@
+# Copy this file to config.toml and edit it.
+
+[telegram]
+# Numeric Telegram user IDs allowed to use the bot.
+# Send /id to the bot to discover yours. Leave empty to let anyone
+# discover their own ID, but all other commands will be refused.
+allowed_user_ids = []
+
+[transmission]
+url = "http://127.0.0.1:9091/transmission/rpc"
+# Credentials are read from TELEGRAM_BOT_TOKEN / TRANSMISSION_USERNAME /
+# TRANSMISSION_PASSWORD in the environment or a .env file.
+paused_on_add = false
+labels = ["telegram"]
+# Only enable this for a Transmission instance using a self-signed HTTPS cert.
+danger_accept_invalid_certs = false
+
+[paths]
+# Optional base directory for per-torrent subfolders.
+# When omitted, the session's download-dir reported by Transmission is used.
+# Must be an existing directory outside core system paths.
+# download_base = "/media/downloads"
+
+[notifications]
+on_complete = true
+# Defaults to the first allowed user ID when omitted.
+# chat_id = 123456789
+poll_interval_secs = 30
+
+[bot]
+list_page_size = 10
+max_torrent_file_mb = 10
