@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            asset: transmission-bot-macos-arm64
+          - os: ubuntu-latest
+            target: armv7-unknown-linux-gnueabihf
+            asset: transmission-bot-linux-armv7
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cross
+        if: matrix.target == 'armv7-unknown-linux-gnueabihf'
+        run: cargo install cross --locked
+
+      - name: Build (cross)
+        if: matrix.target == 'armv7-unknown-linux-gnueabihf'
+        run: cross build --release --locked --target ${{ matrix.target }}
+
+      - name: Build (cargo)
+        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        run: |
+          cp "target/${{ matrix.target }}/release/transmission-bot" "${{ matrix.asset }}"
+          chmod +x "${{ matrix.asset }}"
+          tar -czf "${{ matrix.asset }}.tar.gz" "${{ matrix.asset }}"
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "${{ matrix.asset }}" "${{ matrix.asset }}.tar.gz" --clobber
