@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use teloxide::prelude::*;
 use teloxide::types::{
-    CallbackQuery, ChatId, Document, InlineKeyboardButton, InlineKeyboardMarkup, Message,
-    MessageId, ParseMode,
+    BotCommand, CallbackQuery, ChatId, Document, InlineKeyboardButton, InlineKeyboardMarkup,
+    Message, MessageId, ParseMode,
 };
+use teloxide::utils::command::{BotCommands, ParseError};
 use tracing::{debug, info, warn};
 
 use crate::magnet::{looks_like_magnet, parse_magnet};
@@ -15,6 +16,43 @@ use crate::transmission::{AddOutcome, AddParams, AddSource, Torrent};
 use super::AppState;
 use super::args::{AddOptions, parse_add_options};
 use super::upload::download_torrent_file;
+
+#[derive(BotCommands, Clone, Debug, PartialEq, Eq)]
+#[command(rename_rule = "lowercase")]
+enum Command {
+    /// Start the bot
+    Start,
+    /// Show help
+    Help,
+    /// Add a magnet link or reply to a .torrent file
+    Add(String),
+    /// List torrents
+    List(String),
+    /// Show torrent status
+    Status(String),
+    /// Pause a torrent
+    Pause(String),
+    /// Resume a torrent
+    Resume(String),
+    /// Remove a torrent
+    Remove(String),
+    /// Show session stats
+    Stats,
+    /// Show your Telegram user ID
+    Id,
+}
+
+pub fn commands() -> Vec<BotCommand> {
+    Command::descriptions()
+        .to_string()
+        .lines()
+        .filter_map(|line| {
+            let line = line.strip_prefix('/')?;
+            let (cmd, desc) = line.split_once(" — ")?;
+            Some(BotCommand::new(cmd.trim(), desc.trim()))
+        })
+        .collect()
+}
 
 pub async fn handle_message(bot: Bot, msg: Message, state: Arc<AppState>) {
     if !msg.chat.is_private() {
@@ -32,76 +70,84 @@ pub async fn handle_message(bot: Bot, msg: Message, state: Arc<AppState>) {
         return;
     };
 
-    if let Some((command, rest)) = parse_command(text) {
-        match command.as_str() {
-            "id" => {
-                send_id(&bot, &msg, &state, user_id).await;
-                return;
-            }
-            "start" if !state.is_authorized(user_id) => {
-                send_unauthorized(&bot, &msg, &state, user_id).await;
-                return;
-            }
-            _ => {}
+    let command = match Command::parse(text, &state.bot_username) {
+        Ok(command) => command,
+        Err(ParseError::UnknownCommand(name)) if text.starts_with('/') => {
+            send_error(
+                &bot,
+                msg.chat.id,
+                format!("Unknown command /{name}. Try /help."),
+            )
+            .await;
+            return;
         }
+        Err(ParseError::WrongBotName(_)) if text.starts_with('/') => return,
+        Err(_) => {
+            if looks_like_magnet(text) {
+                if !state.is_authorized(user_id) {
+                    send_unauthorized(&bot, &msg, &state, user_id).await;
+                    return;
+                }
+                add_text(&bot, &msg, text, &state).await;
+            }
+            return;
+        }
+    };
 
-        if !state.is_authorized(user_id) {
+    match command {
+        Command::Id => {
+            send_id(&bot, &msg, &state, user_id).await;
+            return;
+        }
+        Command::Start if !state.is_authorized(user_id) => {
             send_unauthorized(&bot, &msg, &state, user_id).await;
             return;
         }
+        _ => {}
+    }
 
-        match command.as_str() {
-            "start" | "help" => send_help(&bot, &msg, &state).await,
-            "add" => {
-                if let Some(document) = msg.reply_to_message().and_then(Message::document) {
-                    add_document(&bot, &msg, document, rest, &state).await;
-                } else {
-                    add_text(&bot, &msg, rest, &state).await;
-                }
-            }
-            "list" => {
-                let page = if rest.is_empty() {
-                    1
-                } else {
-                    match rest.parse::<usize>() {
-                        Ok(page) if page > 0 => page,
-                        _ => {
-                            send_error(&bot, msg.chat.id, "Usage: /list [page]").await;
-                            return;
-                        }
-                    }
-                };
-                show_list(&bot, msg.chat.id, None, page, &state).await;
-            }
-            "status" => match parse_id(rest) {
-                Some(id) => show_status(&bot, msg.chat.id, None, id, &state).await,
-                None => send_error(&bot, msg.chat.id, "Usage: /status <id>").await,
-            },
-            "pause" => control(&bot, &msg, &state, rest, false).await,
-            "resume" => control(&bot, &msg, &state, rest, true).await,
-            "remove" => match parse_id(rest) {
-                Some(id) => remove_confirm(&bot, msg.chat.id, id, &state).await,
-                None => send_error(&bot, msg.chat.id, "Usage: /remove <id>").await,
-            },
-            "stats" => show_stats(&bot, msg.chat.id, &state).await,
-            _ => {
-                send_error(
-                    &bot,
-                    msg.chat.id,
-                    format!("Unknown command /{command}. Try /help."),
-                )
-                .await
-            }
-        }
+    if !state.is_authorized(user_id) {
+        send_unauthorized(&bot, &msg, &state, user_id).await;
         return;
     }
 
-    if looks_like_magnet(text) {
-        if !state.is_authorized(user_id) {
-            send_unauthorized(&bot, &msg, &state, user_id).await;
-            return;
+    match command {
+        Command::Start | Command::Help => send_help(&bot, &msg, &state).await,
+        Command::Add(rest) => {
+            let rest = rest.trim();
+            if let Some(document) = msg.reply_to_message().and_then(Message::document) {
+                add_document(&bot, &msg, document, rest, &state).await;
+            } else {
+                add_text(&bot, &msg, rest, &state).await;
+            }
         }
-        add_text(&bot, &msg, text, &state).await;
+        Command::List(rest) => {
+            let rest = rest.trim();
+            let page = if rest.is_empty() {
+                1
+            } else {
+                match rest.parse::<usize>() {
+                    Ok(page) if page > 0 => page,
+                    _ => {
+                        send_error(&bot, msg.chat.id, "Usage: /list [page]").await;
+                        return;
+                    }
+                }
+            };
+            show_list(&bot, msg.chat.id, None, page, &state).await;
+        }
+        Command::Status(rest) => match parse_id(rest.trim()) {
+            Some(id) => show_status(&bot, msg.chat.id, None, id, &state).await,
+            None => send_error(&bot, msg.chat.id, "Usage: /status <id>").await,
+        },
+        Command::Pause(rest) => control(&bot, &msg, &state, rest.trim(), false).await,
+        Command::Resume(rest) => control(&bot, &msg, &state, rest.trim(), true).await,
+        Command::Remove(rest) => match parse_id(rest.trim()) {
+            Some(id) => remove_confirm(&bot, msg.chat.id, id, &state).await,
+            None => send_error(&bot, msg.chat.id, "Usage: /remove <id>").await,
+        },
+        Command::Stats => show_stats(&bot, msg.chat.id, &state).await,
+        Command::Id => unreachable!("handled before authorization"),
     }
 }
 
@@ -119,20 +165,22 @@ pub async fn handle_document(bot: Bot, msg: Message, document: Document, state: 
 
     let caption = msg.caption().unwrap_or("").trim();
     let options_text = if caption.is_empty() {
-        ""
-    } else if let Some((command, rest)) = parse_command(caption) {
-        if command != "add" {
-            send_error(
-                &bot,
-                msg.chat.id,
-                "Documents can only be added. Use /add in the caption if you need options.",
-            )
-            .await;
-            return;
+        String::new()
+    } else if caption.starts_with('/') {
+        match Command::parse(caption, &state.bot_username) {
+            Ok(Command::Add(rest)) => rest.trim().to_owned(),
+            _ => {
+                send_error(
+                    &bot,
+                    msg.chat.id,
+                    "Documents can only be added. Use /add in the caption if you need options.",
+                )
+                .await;
+                return;
+            }
         }
-        rest
     } else if caption.starts_with("--") {
-        caption
+        caption.to_owned()
     } else {
         send_error(
             &bot,
@@ -143,7 +191,7 @@ pub async fn handle_document(bot: Bot, msg: Message, document: Document, state: 
         return;
     };
 
-    add_document(&bot, &msg, &document, options_text, &state).await;
+    add_document(&bot, &msg, &document, &options_text, &state).await;
 }
 
 pub async fn handle_callback(bot: Bot, query: CallbackQuery, state: Arc<AppState>) {
@@ -213,21 +261,6 @@ pub async fn handle_callback(bot: Bot, query: CallbackQuery, state: Arc<AppState
         }
         _ => answer(&bot, &query, "Unknown action.").await,
     }
-}
-
-pub fn parse_command(text: &str) -> Option<(String, &str)> {
-    let rest = text.trim_start().strip_prefix('/')?;
-    if rest.is_empty() {
-        return None;
-    }
-
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let command = rest[..end].split('@').next().unwrap_or_default();
-    if command.is_empty() {
-        return None;
-    }
-
-    Some((command.to_ascii_lowercase(), rest[end..].trim()))
 }
 
 pub fn parse_id(raw: &str) -> Option<i64> {
@@ -909,13 +942,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lists_registered_commands() {
+        let commands = commands();
+        assert_eq!(commands.len(), 10);
+        assert_eq!(commands[0].command, "start");
+        assert_eq!(commands[0].description, "Start the bot");
+        assert_eq!(commands[2].command, "add");
+        assert!(
+            commands
+                .iter()
+                .all(|command| !command.description.is_empty())
+        );
+    }
+
+    #[test]
     fn parses_commands_with_bot_name() {
         assert_eq!(
-            parse_command("/add@my_bot magnet:?xt=urn:btih:abc").unwrap(),
-            ("add".to_owned(), "magnet:?xt=urn:btih:abc")
+            Command::parse("/add@my_bot magnet:?xt=urn:btih:abc", "my_bot").unwrap(),
+            Command::Add("magnet:?xt=urn:btih:abc".to_owned())
         );
-        assert_eq!(parse_command("/list 2").unwrap(), ("list".to_owned(), "2"));
-        assert!(parse_command("not a command").is_none());
+        assert_eq!(
+            Command::parse("/list 2", "my_bot").unwrap(),
+            Command::List("2".to_owned())
+        );
+        assert!(matches!(
+            Command::parse("/add@other_bot magnet:?xt=urn:btih:abc", "my_bot"),
+            Err(ParseError::WrongBotName(_))
+        ));
+        assert!(matches!(
+            Command::parse("not a command", "my_bot"),
+            Err(ParseError::UnknownCommand(_))
+        ));
     }
 
     #[test]

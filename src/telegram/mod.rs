@@ -3,6 +3,8 @@ mod commands;
 mod notify;
 mod upload;
 
+pub use commands::commands;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -18,6 +20,7 @@ pub struct AppState {
     pub trans: TransClient,
     pub session: SessionInfo,
     pub base: Option<PathBuf>,
+    pub bot_username: String,
 }
 
 impl AppState {
@@ -33,8 +36,10 @@ impl AppState {
 }
 
 pub async fn run(bot: Bot, state: Arc<AppState>) {
+    // starts the notifier for completed torrents
     tokio::spawn(notify::run(bot.clone(), state.clone()));
 
+    // starts two watchers: file (.torrent) and message
     let message_handler = Update::filter_message()
         .branch(Message::filter_document().endpoint(
             |bot: Bot, msg: Message, document: Document, state: Arc<AppState>| async move {
@@ -49,6 +54,7 @@ pub async fn run(bot: Bot, state: Arc<AppState>) {
             },
         ));
 
+    // manages inline messages (e.g. pagination)
     let callback_handler = Update::filter_callback_query().endpoint(
         |bot: Bot, query: CallbackQuery, state: Arc<AppState>| async move {
             commands::handle_callback(bot, query, state).await;
@@ -60,6 +66,7 @@ pub async fn run(bot: Bot, state: Arc<AppState>) {
         .branch(message_handler)
         .branch(callback_handler);
 
+    // starts the dispatcher
     Dispatcher::builder(bot, schema)
         .dependencies(dptree::deps![state])
         .enable_ctrlc_handler()

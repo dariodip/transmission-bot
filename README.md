@@ -10,23 +10,24 @@ visible to the bot and vice versa.
 
 ## Features
 
-- Add torrents by sending a magnet link or uploading a `.torrent` file.
-- List, inspect, pause, resume and remove torrents from inline keyboards or
-  commands.
-- Per-add download folder with `--dir`, restricted to a single folder name below
-  a safe base directory.
-- Labels, either configured globally or per add with `--label`.
-- Add torrents paused with `--paused` (or always, via config).
-- Optional completion notifications.
-- Single-user allowlist and private chats only.
-- Works with both the modern Transmission JSON-RPC 2.0 API and the older
-  `4.0`-style API; the protocol is detected automatically.
-- Handles the Transmission `X-Transmission-Session-Id` handshake and Basic auth.
+- Add torrents by sending a magnet link or uploading a `.torrent` file;
+- List, inspect, pause, resume and remove torrents from inline keyboards o;
+  commands;
+- Per-add download folder with `--dir`, restricted to a single folder name belo;
+  a safe base directory;
+- Labels, either configured globally or per add with `--label`;
+- Add torrents paused with `--paused` (or always, via config);
+- Optional completion notifications;
+- Single-user allowlist and private chats only;
+- Works with both the modern Transmission JSON-RPC 2.0 API and the olde;
+  `4.0`-style API; the protocol is detected automatically;
+- Handles the Transmission `X-Transmission-Session-Id` handshake and Basic auth;
+- Registers the commands to the bot with the `--set-commands` command.
 
 ## Requirements
 
-- Rust 1.85 or newer (edition 2024) to build.
-- A running Transmission daemon with RPC enabled.
+- Rust 1.85 or newer (edition 2024) to build;
+- A running Transmission daemon with RPC enabled;
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 
 ## Quick start
@@ -36,15 +37,16 @@ cp config.example.toml config.toml
 cp .env.example .env
 $EDITOR config.toml .env
 cargo run -- check     # validate config and connectivity, then exit
+cargo run -- set-commands # registers the commands to the telegram bot
 cargo run              # start the bot
 ```
 
-### 1. Create the bot
+### Create the bot
 
 1. Talk to [@BotFather](https://t.me/BotFather), run `/newbot`, and copy the
-   token into `TELEGRAM_BOT_TOKEN` in `.env`.
-2. Start the bot once (`cargo run`). It will run even with an empty allowlist.
-3. Send `/id` to your bot. It replies with your numeric Telegram user ID.
+   token into `TELEGRAM_BOT_TOKEN` in `.env`;
+2. Start the bot once (`cargo run`). It will run even with an empty allowlist;
+3. Send `/id` to your bot. It replies with your numeric Telegram user ID;
 4. Put that ID in `config.toml`:
 
    ```toml
@@ -55,7 +57,7 @@ cargo run              # start the bot
 5. Restart the bot. Every command except `/id` now requires your account, and
    messages from other chats are ignored.
 
-### 2. Enable Transmission RPC
+### Enable Transmission RPC
 
 In Transmission, open *Preferences → Remote* and enable remote access. The RPC
 URL is usually `http://127.0.0.1:9091/transmission/rpc`.
@@ -68,13 +70,13 @@ TRANSMISSION_PASSWORD=secret
 ```
 
 Both values are optional. If Transmission has authentication disabled, leave
-them empty.
+them empty, but, please, don't do it!
 
 > The bot connects to the URL exactly as configured. If you restrict RPC access
 > by IP (whitelist), make sure the bot's host is allowed. A common setup is to
-> run the bot on the same machine as Transmission and use `127.0.0.1`.
+> run the bot on the same machine as Transmission and use `127.0.0.1`
 
-### 3. Verify
+### Verify
 
 ```sh
 cargo run -- check
@@ -107,6 +109,8 @@ next to the config file is loaded automatically.
 | `notifications.poll_interval_secs` | `30` | How often to poll Transmission (5–3600). |
 | `bot.list_page_size` | `10` | Torrents per `/list` page (1–10). |
 | `bot.max_torrent_file_mb` | `10` | Maximum accepted `.torrent` upload size (1–100 MB). |
+
+To find your Telegram user id, you can use bots such as `@getidsbot`.
 
 ### `.env`
 
@@ -142,9 +146,9 @@ Sending a bare magnet link (without `/add`) also adds it.
 ```
 
 - `--dir <Folder>` / `--dir=<Folder>`: download into a single folder below the
-  configured base.
-- `--label <Name>` / `--label=<Name>`: add a label. Repeatable.
-- `--paused`: add this torrent paused.
+  configured base;
+- `--label <Name>` / `--label=<Name>`: add a label. Repeatable;
+- `--paused`: add this torrent paused;
 
 Without `--dir`, the bot omits `download_dir` from the RPC request, so
 Transmission uses its own default download directory. The bot never creates
@@ -158,11 +162,11 @@ optional caption such as `/add --dir Movies --paused`.
 `--dir` accepts exactly one folder name, not a path:
 
 - Letters, digits, spaces, `.`, `_` and `-` only; must start with a letter or
-  digit and must not end with a space or dot; at most 64 characters.
+  digit and must not end with a space or dot; at most 64 characters;
 - Absolute paths, separators, `..`, leading dots and leading dashes are
-  rejected. `/usr/bin` and similar input cannot be expressed.
+  rejected. `/usr/bin` and similar input cannot be expressed;
 - The name is joined to the base directory, then existing paths are
-  canonicalized. A symlink whose target escapes the base is rejected.
+  canonicalized. A symlink whose target escapes the base is rejected;
 - The base itself must exist, be a directory, and must not be `/` or a core
   system directory (`/usr`, `/bin`, `/sbin`, `/etc`, `/boot`, `/dev`, `/proc`,
   `/sys`, `/lib*`, `/System`, `/Applications`, `/Library`).

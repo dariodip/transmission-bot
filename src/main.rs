@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use teloxide::prelude::Bot;
+use teloxide::prelude::{Bot, Requester};
 use tokio::time::sleep;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -32,8 +32,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Validate configuration, connect to Transmission, and exit
+    // Validate configuration, connect to Transmission, and exit
     Check,
+    // Set the commands to the telegram bot
+    SetCommands,
 }
 
 #[tokio::main]
@@ -55,6 +57,9 @@ async fn main() -> Result<()> {
     match cli.command {
         Some(Command::Check) => {
             run_check(&loaded, &trans).await?;
+        }
+        Some(Command::SetCommands) => {
+            run_set_commands(&loaded).await?;
         }
         None => {
             run_bot(loaded, trans).await?;
@@ -111,19 +116,36 @@ async fn run_check(loaded: &LoadedConfig, trans: &TransClient) -> Result<()> {
     Ok(())
 }
 
+async fn run_set_commands(loaded: &LoadedConfig) -> Result<()> {
+    let bot = Bot::new(loaded.bot_token.clone());
+    let commands = telegram::commands();
+    let count = commands.len();
+    bot.set_my_commands(commands)
+        .await
+        .context("could not register commands with Telegram")?;
+    println!("Registered {count} commands with Telegram");
+    Ok(())
+}
+
 async fn run_bot(loaded: LoadedConfig, trans: TransClient) -> Result<()> {
     let session = connect_with_retry(&trans, 5).await?;
     let base = resolve_download_base(&loaded, &session)?;
 
     let allowed = loaded.config.telegram.allowed_user_ids.len();
     let notifications = loaded.config.notifications.on_complete;
+    let bot = Bot::new(loaded.bot_token);
+    let me = bot
+        .get_me()
+        .await
+        .context("could not fetch bot info from Telegram")?;
+    let bot_username = me.username().to_owned();
     let state = Arc::new(telegram::AppState {
         config: loaded.config,
         trans,
         session,
         base,
+        bot_username,
     });
-    let bot = Bot::new(loaded.bot_token);
 
     info!(
         allowed_users = allowed,
