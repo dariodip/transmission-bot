@@ -1,3 +1,7 @@
+// teloxide-macros 0.10 emits empty alias guards (`c if [].contains(&c)`), which
+// newer rustc lints as unreachable code inside the derived impl.
+#![allow(unreachable_code)]
+
 use std::sync::Arc;
 
 use teloxide::prelude::*;
